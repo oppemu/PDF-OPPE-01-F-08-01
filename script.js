@@ -299,7 +299,7 @@ async function createPdfDocument(item, edits = {}) {
             '.title { text-align: center; font-size: 22px; font-weight: bold; margin-bottom: 15px; color: #000000; }' +
             '.footer { position: absolute; bottom: 5mm; right: 10mm; font-size: 14px; color: #000000; text-align: right; }' +
             '@media print { body { background: white; } .page { margin: 0; box-shadow: none; page-break-after: always; } }' +
-        '</style><link rel="stylesheet" href="report_letter.css?v=1.3.0"></head><body>' +
+        '</style><link rel="stylesheet" href="report_letter.css?v=compact-signers-9"></head><body>' +
         letter.html + pagesHtml +
         '<script>' +
             'window.onload = async function() { if (document.fonts) await document.fonts.ready; await Promise.all(Array.from(document.images).map(function(img) { return img.complete ? Promise.resolve() : new Promise(function(resolve) { img.onload = img.onerror = resolve; }); })); window.print(); };' +

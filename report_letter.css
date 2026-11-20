@@ -20,7 +20,9 @@
     width: 612pt;
     height: 792pt;
     min-height: 792pt;
-    padding: 20mm 20mm 5mm 30mm;
+    --letter-left-margin: 30mm;
+    --letter-right-margin: 20mm;
+    padding: 20mm var(--letter-right-margin) 5mm var(--letter-left-margin);
     margin: 0 auto;
     background: #fff;
     color: #000;
@@ -55,6 +57,16 @@
 .letter-signature-chair { margin-top: var(--signature-gap, 32.89pt); text-align: center; break-inside: avoid; }
 .letter-signature-row { display: flex; column-gap: 24pt; padding-top: var(--signature-gap, 32.89pt); text-align: center; break-inside: avoid; }
 .letter-signature-row > div { flex: 1 1 0; min-width: 0; }
+.letter-signature-chief-center { justify-content: center; }
+.letter-signature-chief-center > div {
+    flex: 0 1 calc((100% - 24pt) / 2);
+    position: relative;
+    left: calc((var(--letter-right-margin) - var(--letter-left-margin)) / 2);
+}
+.letter-signature-chair-right { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12pt; }
+/* Keep the chair right of center, but inset from the right-side column. */
+.letter-signature-chair-right > .letter-signature-person { grid-column: 3; position: relative; left: -32mm; }
+.letter-signature-final { break-inside: avoid; }
 .letter-signature-person { min-height: calc(var(--signature-space, 40pt) + 40pt); }
 .letter-signature-space { height: var(--signature-space, 40pt); }
 .letter-signature-name { overflow-wrap: break-word; }

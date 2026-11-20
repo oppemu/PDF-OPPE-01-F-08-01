@@ -310,16 +310,33 @@
         const personnel = getPersonnel(item);
         const signature = (name, role, key, id) => `<div class="letter-signature-person" data-person-role="${key}"><div class="letter-signature-space" aria-label="พื้นที่สำหรับลงลายมือชื่อ"></div><div class="letter-signature-name">${editText('letter-name-' + id, `( ${escapeHtml(formatPersonName(name) || BLANK)} )`, edits)}</div><div>${editText('letter-role-' + id, role, edits)}</div></div>`;
         const chiefs = personnel.chiefs.length ? personnel.chiefs : [''];
-        const supervisors = personnel.supervisors.length ? personnel.supervisors : [''];
-        // เรียงต่อเนื่องจากซ้ายไปขวา: หัวหน้า แล้วผู้ควบคุมทุกคน ไม่ล็อกผู้ควบคุมไว้คอลัมน์ขวา
-        const people = chiefs.map(name => ({name, role: 'หัวหน้าผู้ควบคุมงาน', key: 'chief'}))
-            .concat(supervisors.map(name => ({name, role: 'ผู้ควบคุมงาน', key: 'supervisor'})));
+        const supervisors = personnel.supervisors.length || personnel.chiefs.length ? personnel.supervisors : [''];
+        // นับเฉพาะผู้ควบคุมงาน: คู่ให้หัวหน้ากลางแถวท้าย คี่ให้หัวหน้าขวาคู่คนสุดท้าย
         const rows = [];
-        for (let i = 0; i < people.length; i += 2) {
-            const left = people[i], right = people[i + 1];
-            rows.push(`<div class="letter-signature-row">${signature(left.name, left.role, left.key, i)}${right ? signature(right.name, right.role, right.key, i + 1) : '<div></div>'}</div>`);
+        // When both names are blank, the form still shows one slot for each role.
+        // Layout uses the slots rendered; a named chief with no supervisor has zero slots.
+        const odd = supervisors.length % 2 === 1;
+        const pairedCount = odd ? supervisors.length - 1 : supervisors.length;
+        for (let i = 0; i < pairedCount; i += 2) {
+            rows.push(`<div class="letter-signature-row">${signature(supervisors[i], 'ผู้ควบคุมงาน', 'supervisor', chiefs.length + i)}${i + 1 < pairedCount ? signature(supervisors[i + 1], 'ผู้ควบคุมงาน', 'supervisor', chiefs.length + i + 1) : '<div></div>'}</div>`);
         }
-        return `<div class="letter-signatures"><div class="letter-signature-primary"><div class="letter-signature-chair">${signature(personnel.chair, 'ประธานกรรมการตรวจรับพัสดุ', 'chair', 'chair')}</div>${rows.shift() || ''}</div>${rows.length ? `<div class="letter-signature-remaining">${rows.join('')}</div>` : ''}</div>`;
+        chiefs.forEach((name, i) => {
+            const chief = signature(name, 'หัวหน้าผู้ควบคุมงาน', 'chief', i);
+            if (odd) {
+                const last = supervisors.length - 1;
+                const left = i === 0 ? signature(supervisors[last], 'ผู้ควบคุมงาน', 'supervisor', chiefs.length + last) : '<div></div>';
+                rows.push(`<div class="letter-signature-row letter-signature-chief-right">${left}${chief}</div>`);
+            } else {
+                rows.push(`<div class="letter-signature-row letter-signature-chief-center">${chief}</div>`);
+            }
+        });
+        const chair = signature(personnel.chair, 'ประธานกรรมการตรวจรับพัสดุ', 'chair', 'chair');
+        const lastChiefRow = rows.pop();
+        // For an even roster the closest supervisor pair is above the centered chief.
+        // Keep that pair with the chief and chair when there is only one chief.
+        const priorPair = !odd && personnel.supervisors.length > 0 && chiefs.length === 1 ? rows.pop() : '';
+        rows.push(`<div class="letter-signature-final">${priorPair}${lastChiefRow}<div class="letter-signature-row letter-signature-chair-right">${chair}</div></div>`);
+        return `<div class="letter-signatures">${rows.join('')}</div>`;
     }
     function formatDate(value) {
         value = text(value);
@@ -353,7 +370,14 @@
     }
     function getFields(item) {
         const get = (labels, keys) => field(item, labels, keys);
-        const department = expandDepartment(get(['หน่วยงาน', 'หน่วยงานต้นสังกัด'], ['colD']));
+        const recordedDepartment = get(['หน่วยงาน', 'หน่วยงานต้นสังกัด'], ['colD']);
+        const mappedDepartment = expandDepartment(recordedDepartment);
+        const reporter = get(['ชื่อผู้กรอกข้อมูล'], ['colC']);
+        // SVD is a site code. Correct only this confirmed report owner's unit;
+        // the shared SVD mapping, source row, and signatory roles stay unchanged.
+        const department = normalize(personNameParts(reporter).bare) === normalize('วรทัต หงส์วาณิชวงศ์')
+            && mappedDepartment === DEPARTMENT_NAMES.SVD
+            ? DEPARTMENT_NAMES.UBS : mappedDepartment;
         const contact = getPhoneContact(item);
         return {
             department,
@@ -465,17 +489,14 @@
         const body = first.querySelector('.letter-body');
         const signatures = first.querySelector('.letter-signatures');
         const blocks = [...body.children].map(node => ({node, kind: 'body'}));
-        const primary = signatures.querySelector('.letter-signature-primary');
-        const remaining = signatures.querySelector('.letter-signature-remaining');
+        const signatureBlocks = [...signatures.children];
         body.remove(); signatures.remove();
         let page = first;
         let section = null;
         let kind = '';
-        const fits = node => {
-            // Preserve the existing content/signature boundary after removing the footer.
-            const contentLimit = page.getBoundingClientRect().bottom - (10 * 96 / 25.4) - (14 * 1.3) - 8;
-            return node.getBoundingClientRect().bottom <= contentLimit;
-        };
+        // Keep the existing bottom safety margin when checking whether a group fits.
+        const contentLimit = () => page.getBoundingClientRect().bottom - (10 * 96 / 25.4) - (14 * 1.3) - 8;
+        const fits = node => node.getBoundingClientRect().bottom <= contentLimit();
         const newPage = () => {
             page = first.cloneNode(false);
             page.classList.add('letter-continuation');
@@ -494,6 +515,8 @@
             section.appendChild(block.node);
         };
         const fitSignatures = group => {
+            group.style.removeProperty('--signature-gap');
+            group.style.removeProperty('--signature-space');
             if (fits(group)) return true;
             // ลดเฉพาะพื้นที่ว่าง โดยคงฟอนต์และช่องสำหรับเซ็นอย่างน้อยหนึ่งบรรทัด
             const spacing = ratio => {
@@ -521,13 +544,18 @@
                 if (!fits(block.node)) throw new Error('ข้อความหรือรายชื่อยาวเกินพื้นที่หนึ่งหน้า กรุณาตรวจข้อมูลก่อนพิมพ์');
             }
         }
-        if (page !== first) throw new Error('เนื้อหาหนังสือยาวเกินกว่าจะวางลายเซ็น 3 คนในหน้าแรก กรุณาตรวจความยาวข้อมูลก่อนพิมพ์');
-        append({node: primary, kind: 'signatures'});
-        if (!fitSignatures(primary)) throw new Error('เนื้อหาหรือชื่อยาวเกินกว่าจะวางลายเซ็น 3 คนในหน้าแรก โดยคงฟอนต์และขอบกระดาษ กรุณาตรวจข้อมูลก่อนพิมพ์');
-        if (remaining) {
-            newPage();
-            append({node: remaining, kind: 'signatures'});
-            if (!fitSignatures(remaining)) throw new Error('รายชื่อที่เหลือยาวหรือมีจำนวนมากเกินพื้นที่หน้า 2 กรุณาตรวจรายชื่อก่อนพิมพ์ โปรแกรมไม่ตัดชื่อหรือซ้อนข้อความ');
+        for (const node of signatureBlocks) {
+            append({node, kind: 'signatures'});
+            // Rebalance spacing on every signature row already on this page.
+            // Shrinking only the last row could cause a needless page break.
+            if (!fitSignatures(section)) {
+                node.remove();
+                if (section.children.length) fitSignatures(section);
+                else section.remove();
+                newPage();
+                append({node, kind: 'signatures'});
+                if (!fitSignatures(section)) throw new Error('รายชื่อยาวเกินพื้นที่หนึ่งหน้า กรุณาตรวจข้อมูลก่อนพิมพ์');
+            }
         }
         return numberPages(container);
     }
