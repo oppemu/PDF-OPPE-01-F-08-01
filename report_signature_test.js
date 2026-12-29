@@ -31,53 +31,77 @@
             .map(x => tidy(x.position)).filter(p => p && p !== '-'));
         return hits.size === 1 ? [...hits][0] : '';
     }
-    function addLabel(parent, label, value, key, edits) {
-        const box = document.createElement('div');
-        box.style.cssText = 'line-height:1.28;margin-top:3pt;overflow-wrap:anywhere;';
-        const heading = document.createElement('span');
-        heading.textContent = label;
-        box.append(heading);
-        const host = document.createElement('span');
-        host.innerHTML = report.editText(key, report.escapeHtml(value), edits);
-        box.append(...host.childNodes);
-        parent.append(box);
+
+    const columnLabels = ['บทบาทผู้ลงนาม','ชื่อผู้ลงนาม','ตำแหน่ง','ลายเซ็น','วันที่ลงนาม'];
+    const columnWidths = [22,24,22,17,15];
+    const border='border:0.7pt solid #263341;';
+    function textCell(tag, value, style) {
+        const node=document.createElement(tag);
+        node.textContent=value;
+        node.style.cssText=border+'line-height:1.23;overflow-wrap:anywhere;'+style;
+        return node;
     }
-    report.buildHtml = function(item, edits = {}) {
-        const source=originalBuild(item, edits);
+    function editableCell(key,value,edits,style) {
+        const node=textCell('td','',style);
+        node.innerHTML=report.editText(key,report.escapeHtml(value),edits);
+        return node;
+    }
+    function makeTable(rows,continued) {
+        const group=document.createElement('div');
+        group.className='letter-signature-table-block';
+        group.style.cssText='break-inside:avoid;margin-top:12pt;';
+        const table=document.createElement('table');
+        table.style.cssText='border-collapse:collapse;table-layout:fixed;width:100%;font:inherit;font-size:13pt;color:#111;';
+        const label=document.createElement('caption');
+        label.textContent=continued?'ผู้ลงนาม (ต่อ)':'ผู้ลงนาม';
+        label.style.cssText='font-size:15pt;font-weight:700;text-align:left;padding:0 0 4pt;';
+        table.append(label);
+        const columns=document.createElement('colgroup');
+        for(const w of columnWidths){const col=document.createElement('col');col.style.width=w+'%';columns.append(col);}
+        table.append(columns);
+        const head=table.createTHead().insertRow();
+        for(const labelText of columnLabels){
+            const cell=textCell('th',labelText,'font-weight:700;text-align:center;background:#f2f4f6;padding:4pt 2pt;');
+            cell.scope='col';head.append(cell);
+        }
+        const body=table.createTBody();
+        for(const row of rows)body.append(row);
+        group.append(table);
+        return group;
+    }
+    report.buildHtml = function(item, edits={}) {
+        const source=originalBuild(item,edits);
         const holder=document.createElement('template');
         holder.innerHTML=source;
         const section=holder.content.querySelector('.letter-signatures');
-        if (!section) return source;
-        const people=report.getPersonnel(item);
-        const chiefCount=Math.max(1, people.chiefs.length);
-        const cards=Array.from(section.querySelectorAll('.letter-signature-person'));
-        for(const card of cards){
+        if(!section)return source;
+        const people=report.getPersonnel(item),chiefCount=Math.max(1,people.chiefs.length);
+        const list=[...section.querySelectorAll('.letter-signature-person')];
+        const rows=list.map(card=>{
             const kind=card.dataset.personRole;
             const nameEl=card.querySelector('.letter-signature-name');
-            const fieldEl=nameEl && nameEl.querySelector('[data-edit-key]');
-            const space=card.querySelector('.letter-signature-space');
-            const role=nameEl && nameEl.nextElementSibling;
-            if(!fieldEl || !space || !role) throw new Error('Signature fields did not match the original report');
+            const fieldEl=nameEl?.querySelector('[data-edit-key]');
+            const role=nameEl?.nextElementSibling;
+            if(!fieldEl||!role)throw new Error('Signature fields did not match the original report');
             const id=fieldEl.dataset.editKey.replace(/^letter-name-/,'');
-            const expected=kind==='chair' ? people.chair : kind==='chief' ? people.chiefs[Number(id)] : people.supervisors[Number(id)-chiefCount];
+            const expected=kind==='chair'?people.chair:kind==='chief'?people.chiefs[Number(id)]:people.supervisors[Number(id)-chiefCount];
             const entered=tidy(nameEl.textContent).replace(/^\(\s*|\s*\)$/g,'');
             const same=expected&&normalize(entered)===normalize(report.formatPersonName(expected));
             const pos=same?verifiedPosition(item,kind,expected,people):'';
-            card.style.cssText='min-height:0;text-align:center;break-inside:avoid;';
-            role.style.cssText='font-weight:700;line-height:1.25;min-height:18pt;';
-            space.style.cssText='height:var(--signature-space,27pt);';
-            nameEl.style.cssText='line-height:1.28;margin-top:1pt;overflow-wrap:anywhere;';
-            card.insertBefore(role,space);
-            addLabel(card,'ตำแหน่ง: ',pos&&pos!=='-'?pos:'........................', 'letter-position-'+id, edits);
-            addLabel(card,'วันที่ลงนาม ', '........................','letter-signing-date-'+id,edits);
-        }
-        // Reference design labels the whole signature group without implying anyone has signed.
-        if(section.firstElementChild){
-            const title=document.createElement('div');
-            title.textContent='ลงนามผ่านระบบ e-Office';
-            title.style.cssText='font-size:15pt;font-weight:700;line-height:18pt;margin:12pt 0 0;text-align:left;break-after:avoid;';
-            section.firstElementChild.prepend(title);
-        }
+            const tr=document.createElement('tr');tr.dataset.personRole=kind;
+            const bodyStyle='vertical-align:middle;padding:5pt 4pt;';
+            const roleCell=textCell('td','',bodyStyle);roleCell.append(...role.childNodes);
+            const nameCell=textCell('td','',bodyStyle);nameCell.append(...nameEl.childNodes);
+            const posCell=editableCell('letter-position-'+id,pos&&pos!=='-'?pos:'........................',edits,bodyStyle);
+            const signature=textCell('td','','height:33pt;text-align:center;vertical-align:middle;');
+            signature.setAttribute('aria-label','พื้นที่สำหรับลงลายเซ็น');
+            const date=editableCell('letter-signing-date-'+id,'................',edits,bodyStyle+'text-align:center;');
+            tr.append(roleCell,nameCell,posCell,signature,date);
+            return tr;
+        });
+        section.replaceChildren();
+        // An atomic table chunk keeps the column headings with its rows on a new PDF page.
+        for(let i=0;i<rows.length;i+=4)section.append(makeTable(rows.slice(i,i+4),i>0));
         return holder.innerHTML;
     };
     // Keep the current fonts, numbering, and overflow rules; only swap the signature markup.
