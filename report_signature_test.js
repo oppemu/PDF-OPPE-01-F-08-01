@@ -5,6 +5,26 @@
     if (!report || typeof report.buildHtml !== 'function') throw new Error('Missing report renderer');
     const originalBuild = report.buildHtml;
     const normalize = s => String(s == null ? '' : s).trim().replace(/[\s\u200b\u200c\u200d\ufeff]+/g, '').toLowerCase();
+    // Keep hand-entered position/date tied to the displayed signer, not a row alone.
+    const signerIdentity = name => normalize(String(name||'').trim().replace(/^\(\s*|\s*\)$/g,''));
+    function signerEditKey(field,id,name){
+        const code=Array.from(signerIdentity(name),ch=>ch.codePointAt(0).toString(16)).join('-');
+        return 'letter-'+field+'-'+id+'-signer-'+code;
+    }
+    document.addEventListener('input',event=>{
+        const nameField=event.target.closest?.('[data-edit-key^="letter-name-"]');
+        const row=nameField?.closest('tr[data-signature-identity]');
+        if(!row)return;
+        const changed=signerIdentity(nameField.textContent)!==row.dataset.signatureIdentity;
+        for(const field of row.querySelectorAll('[data-edit-key*="-signer-"]')){
+            field.hidden=changed;
+            field.contentEditable=changed?'false':'true';
+        }
+        if(changed){
+            const status=document.getElementById('editorStatus');
+            if(status)status.textContent='เปลี่ยนผู้ลงนามแล้ว กรุณากดจัดหน้าใหม่แล้วตรวจสอบตำแหน่งและวันที่ของผู้ลงนามคนใหม่';
+        }
+    });
     const tidy = s => String(s == null ? '' : s).trim();
     function field(item, label, ...keys) {
         const match = (item.fullRowData || []).find(row => normalize(row.label) === normalize(label) && tidy(row.value));
@@ -88,14 +108,14 @@
             const entered=tidy(nameEl.textContent).replace(/^\(\s*|\s*\)$/g,'');
             const same=expected&&normalize(entered)===normalize(report.formatPersonName(expected));
             const pos=same?verifiedPosition(item,kind,expected,people):'';
-            const tr=document.createElement('tr');tr.dataset.personRole=kind;
+            const tr=document.createElement('tr');tr.dataset.personRole=kind;tr.dataset.signatureIdentity=signerIdentity(entered);
             const bodyStyle='vertical-align:middle;padding:5pt 4pt;';
             const roleCell=textCell('td','',bodyStyle);roleCell.append(...role.childNodes);
             const nameCell=textCell('td','',bodyStyle);nameCell.append(...nameEl.childNodes);
-            const posCell=editableCell('letter-position-'+id,pos&&pos!=='-'?pos:'........................',edits,bodyStyle);
+            const posCell=editableCell(signerEditKey('position',id,entered),pos&&pos!=='-'?pos:'........................',edits,bodyStyle);
             const signature=textCell('td','','height:33pt;text-align:center;vertical-align:middle;');
             signature.setAttribute('aria-label','พื้นที่สำหรับลงลายเซ็น');
-            const date=editableCell('letter-signing-date-'+id,'................',edits,bodyStyle+'text-align:center;');
+            const date=editableCell(signerEditKey('signing-date',id,entered),'................',edits,bodyStyle+'text-align:center;');
             tr.append(roleCell,nameCell,posCell,signature,date);
             return tr;
         });
